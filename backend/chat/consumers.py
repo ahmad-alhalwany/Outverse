@@ -3,7 +3,7 @@ import json
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
-from .ws_auth import resolve_ws_user_id
+from .ws_auth import resolve_ws_user_id, ws_rate_limited
 from .ws_utils import (
     create_chat_message,
     create_room_message,
@@ -49,6 +49,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if msg_type == 'chat.send':
             text = (content.get('text') or '').strip()
             if not text:
+                return
+            if await ws_rate_limited('chat.send', self.user_id, limit=30, window_seconds=10):
+                await self.send_json({'type': 'chat.error', 'error': 'rate_limited'})
                 return
             saved = await database_sync_to_async(create_chat_message)(
                 self.conversation_id, self.user_id, text,
@@ -112,6 +115,9 @@ class RoomChatConsumer(AsyncJsonWebsocketConsumer):
         if msg_type == 'room.send':
             text = (content.get('text') or '').strip()
             if not text:
+                return
+            if await ws_rate_limited('room.send', self.user_id, limit=30, window_seconds=10):
+                await self.send_json({'type': 'room.error', 'error': 'rate_limited'})
                 return
             try:
                 saved = await database_sync_to_async(create_room_message)(
@@ -235,6 +241,11 @@ class SignalConsumer(AsyncJsonWebsocketConsumer):
         ):
             to_user = content.get('to_user_id')
             if not to_user or int(to_user) == int(self.user_id):
+                return
+            if await ws_rate_limited('call.signal', self.user_id, limit=20, window_seconds=10):
+                return
+            from users.social import is_blocked_between
+            if await database_sync_to_async(is_blocked_between)(self.user_id, int(to_user)):
                 return
             payload = {**content, 'from_user_id': self.user_id}
             await self.channel_layer.group_send(

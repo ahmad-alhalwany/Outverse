@@ -93,11 +93,11 @@ class ForgeStoryConsumer(AsyncJsonWebsocketConsumer):
         user = User.objects.filter(pk=user_id).first()
         if not user:
             return False
-        if story.visibility == 'public' or story.is_owner(user):
-            return True
-        return story.collaborators.filter(
-            user=user, status__in=['invited', 'accepted'],
-        ).exists()
+        # Story.can_view() requires an *accepted* collaborator for an
+        # invite_only story — merely being invited (not yet accepted) used to
+        # be enough here, letting a pending invitee join and spoof forge
+        # events (confirmed live: a spoofed segment_created reached the owner).
+        return story.can_view(user)
 
     @staticmethod
     def _username(user_id: int) -> str:
