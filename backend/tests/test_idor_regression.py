@@ -391,3 +391,67 @@ def test_throttle_mixin_wires_the_scope_onto_the_view():
 
     assert statuses.count(200) <= 5
     assert 429 in statuses
+
+
+# --- narratives (Story Forge): invite_only visibility leaked everywhere ----
+# retrieve() had a half-written check — `if not viewer: 403` only rejects
+# anonymous visitors, so any logged-in stranger (not owner, not invited)
+# still fell through to super().retrieve(). Confirmed live via curl: a
+# second, unrelated authenticated user got the full story detail with
+# HTTP 200. segments()/dialogues()/collaborators() had NO check at all —
+# worse than retrieve(), since they didn't even block anonymous visitors.
+# Fix: one shared Story.can_view() used consistently in all five places
+# (export_pdf() already had the correct logic; it's now the single source).
+
+from narratives.models import Story, StoryCollaborator
+
+
+@pytest.fixture
+def private_story(alice):
+    return Story.objects.create(
+        title='Alice private story', premise='Secret.', owner=alice, visibility='invite_only',
+    )
+
+
+@pytest.mark.django_db
+def test_retrieve_rejects_a_logged_in_stranger(api_client, private_story, bob):
+    _login(api_client, bob)
+    res = api_client.get(f'/api/forge/stories/{private_story.id}/')
+    assert res.status_code == 403
+
+
+@pytest.mark.django_db
+def test_retrieve_rejects_anonymous(api_client, private_story):
+    res = api_client.get(f'/api/forge/stories/{private_story.id}/')
+    assert res.status_code == 403
+
+
+@pytest.mark.django_db
+def test_retrieve_allows_an_accepted_collaborator(api_client, private_story, bob):
+    StoryCollaborator.objects.create(story=private_story, user=bob, role='writer', status='accepted')
+    _login(api_client, bob)
+    res = api_client.get(f'/api/forge/stories/{private_story.id}/')
+    assert res.status_code == 200
+
+
+@pytest.mark.django_db
+def test_retrieve_allows_the_owner(api_client, private_story, alice):
+    _login(api_client, alice)
+    res = api_client.get(f'/api/forge/stories/{private_story.id}/')
+    assert res.status_code == 200
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('path', ['segments', 'collaborators'])
+def test_sibling_endpoints_reject_a_stranger_too(api_client, private_story, bob, path):
+    _login(api_client, bob)
+    res = api_client.get(f'/api/forge/stories/{private_story.id}/{path}/')
+    assert res.status_code == 403
+
+
+@pytest.mark.django_db
+def test_public_story_stays_open_to_everyone(api_client, alice, bob):
+    story = Story.objects.create(title='Public story', premise='Open.', owner=alice, visibility='public')
+    _login(api_client, bob)
+    res = api_client.get(f'/api/forge/stories/{story.id}/')
+    assert res.status_code == 200

@@ -133,6 +133,16 @@ class Story(models.Model):
         # Solo rooms still allow a join request (owner may promote to collab).
         return True
 
+    def can_view(self, user) -> bool:
+        """Owner or an accepted collaborator — public stories are open to everyone."""
+        if self.visibility != 'invite_only':
+            return True
+        if self.is_owner(user):
+            return True
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        return self.collaborators.filter(user=user, status='accepted').exists()
+
     def can_contribute(self, user) -> bool:
         if not user or not getattr(user, 'is_authenticated', False):
             return False

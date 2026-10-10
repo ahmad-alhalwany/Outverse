@@ -118,11 +118,12 @@ class StoryViewSet(viewsets.ModelViewSet):
     def retrieve(self, request, *args, **kwargs):
         story = self.get_object()
         viewer = user_from_request(request)
-        if story.visibility == 'invite_only' and not story.is_owner(viewer):
-            # Members / pending can always open. Logged-in outsiders may open
-            # the gate page to send a join request (story stays out of public lists).
-            if not viewer:
-                return Response({'error': 'This story is invite-only. Sign in to request access.'}, status=403)
+        if not story.can_view(viewer):
+            detail = (
+                'This story is invite-only. Sign in to request access.'
+                if not viewer else 'This story is invite-only.'
+            )
+            return Response({'error': detail}, status=403)
         return super().retrieve(request, *args, **kwargs)
 
     def create(self, request, *args, **kwargs):
@@ -237,6 +238,8 @@ class StoryViewSet(viewsets.ModelViewSet):
             )
 
         viewer = user_from_request(request)
+        if not story.can_view(viewer):
+            return Response({'error': 'This story is invite-only.'}, status=403)
         if story.can_approve(viewer):
             segments = story.segments.exclude(status='rejected').select_related('author')
         else:
@@ -313,8 +316,11 @@ class StoryViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get', 'post'], url_path=r'segments/(?P<segment_id>[^/.]+)/dialogues')
     def dialogues(self, request, pk=None, segment_id=None):
         story = self.get_object()
+        viewer = user_from_request(request)
+        if not story.can_view(viewer):
+            return Response({'error': 'This story is invite-only.'}, status=403)
         segment = get_object_or_404(Segment, pk=segment_id, story=story)
-        if segment.status != 'approved' and not story.can_approve(user_from_request(request)):
+        if segment.status != 'approved' and not story.can_approve(viewer):
             return Response({'error': 'Segment not available.'}, status=404)
 
         if request.method == 'POST':
@@ -366,6 +372,8 @@ class StoryViewSet(viewsets.ModelViewSet):
     def collaborators(self, request, pk=None):
         story = self.get_object()
         if request.method == 'GET':
+            if not story.can_view(user_from_request(request)):
+                return Response({'error': 'This story is invite-only.'}, status=403)
             qs = story.collaborators.exclude(status='removed').select_related('user')
             return Response(
                 StoryCollaboratorSerializer(qs, many=True, context=self.get_serializer_context()).data
@@ -647,10 +655,8 @@ class StoryViewSet(viewsets.ModelViewSet):
     def export_pdf(self, request, pk=None):
         story = self.get_object()
         viewer = user_from_request(request)
-        if story.visibility == 'invite_only' and not story.is_owner(viewer):
-            allowed = viewer and story.collaborators.filter(user=viewer, status='accepted').exists()
-            if not allowed:
-                return Response({'error': 'Not allowed.'}, status=403)
+        if not story.can_view(viewer):
+            return Response({'error': 'Not allowed.'}, status=403)
         segments = [
             {
                 'order': s.order,
