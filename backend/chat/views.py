@@ -962,6 +962,13 @@ class RoomMembersView(ChatAuthView):
         room = self._get_room(room_id)
         if not room:
             return Response({'error': 'Not found.'}, status=404)
+        # A non-member could set member_id to their own id and have the
+        # `member_id != self.uid` branch pass unconditionally, skipping the
+        # creator check entirely — a no-op removal that still returned the
+        # full ChatRoomSerializer payload (name, member list, last message)
+        # for a room they had no right to see.
+        if not user_in_room(self.uid, room_id):
+            return Response({'error': 'Forbidden.'}, status=403)
         member_id = request.data.get('member_id')
         try:
             member_id = int(member_id)
@@ -1169,7 +1176,10 @@ class SharedSpaceView(ChatAuthView):
                 'href': f'/lab?challenge={ch.id}',
             })
 
-        stories = Story.objects.filter(status='open').annotate(
+        # Preview widget, no per-viewer gating below — only ever pull from
+        # public stories/images. Unfiltered queries here previously leaked
+        # invite_only Forge stories and non-public post images to anyone.
+        stories = Story.objects.filter(status='open', visibility='public').annotate(
             segment_count=Count('segments')
         ).order_by(
             '-is_featured', '-updated_at'
@@ -1187,9 +1197,9 @@ class SharedSpaceView(ChatAuthView):
             })
 
         media = []
-        for pm in PostMedia.objects.filter(media_type='image').select_related(
-            'post'
-        ).order_by('-id')[:6]:
+        for pm in PostMedia.objects.filter(
+            media_type='image', post__visibility='public',
+        ).select_related('post').order_by('-id')[:6]:
             url = pm.media_file.url if pm.media_file else ''
             if request and url:
                 url = request.build_absolute_uri(url)

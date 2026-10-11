@@ -1660,6 +1660,19 @@ class CommentViewSet(viewsets.ModelViewSet):
         return qs.order_by('created_at')
 
     def list(self, request, *args, **kwargs):
+        # Without a `post`, this had no visibility check at all — anyone
+        # (list/retrieve are AllowAny) could page through every comment on
+        # the platform, including ones on subscriber/followers-only posts,
+        # via plain offset/limit. The product only ever renders a comment
+        # list scoped to one post, so require it.
+        post_id = request.query_params.get('post')
+        if not post_id:
+            return Response({'error': 'post is required.'}, status=400)
+        post = Post.objects.filter(pk=post_id).first()
+        if not post:
+            return Response({'error': 'Not found.'}, status=404)
+        if not can_view_post(post, user_from_request(request)):
+            return Response({'error': 'Not allowed.'}, status=403)
         qs = self.get_queryset()
         count = qs.count()
         try:
@@ -1679,6 +1692,21 @@ class CommentViewSet(viewsets.ModelViewSet):
             'count': count,
             'has_more': offset + limit < count,
         })
+
+    def retrieve(self, request, *args, **kwargs):
+        # Fetching a single comment by id had the same gap: no check that
+        # the viewer can see the post it belongs to, or that its author
+        # isn't on the post owner's restricted list.
+        comment = self.get_object()
+        viewer = user_from_request(request)
+        if not can_view_post(comment.post, viewer):
+            return Response({'error': 'Not allowed.'}, status=403)
+        owner_restricted = restricted_user_ids(comment.post.user_id)
+        if owner_restricted and comment.user_id in owner_restricted and not (
+            viewer and viewer.id in (comment.post.user_id, comment.user_id)
+        ):
+            return Response({'error': 'Not allowed.'}, status=403)
+        return super().retrieve(request, *args, **kwargs)
 
     def _sync_count(self, post):
         post.comments_count = post.comments.count()

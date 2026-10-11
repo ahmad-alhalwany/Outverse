@@ -105,6 +105,19 @@ class StoryViewSet(viewsets.ModelViewSet):
                 pass
         return response
 
+    def update(self, request, *args, **kwargs):
+        # partial_update() (PATCH) delegates to this too — DRF's
+        # UpdateModelMixin.partial_update just calls update(partial=True).
+        # Neither verb had an ownership check at all: any authenticated
+        # user could PUT/PATCH someone else's story.
+        story = self.get_object()
+        user, err = require_user(request)
+        if err:
+            return err
+        if story.user_id != user.id and not user.is_staff:
+            return Response({'detail': 'Not allowed.'}, status=403)
+        return super().update(request, *args, **kwargs)
+
     def destroy(self, request, *args, **kwargs):
         story = self.get_object()
         user, err = require_user(request)

@@ -762,14 +762,18 @@ class ReelViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Not allowed.'}, status=403)
         return super().destroy(request, *args, **kwargs)
 
-    def partial_update(self, request, *args, **kwargs):
+    def update(self, request, *args, **kwargs):
+        # partial_update() (PATCH) delegates to this too — DRF's
+        # UpdateModelMixin.partial_update just calls update(partial=True).
+        # Only partial_update() had this check before, so a plain PUT
+        # bypassed ownership entirely.
         reel = self.get_object()
         user, err = require_user(request)
         if err:
             return err
         if reel.user_id != user.id and not user.is_staff:
             return Response({'detail': 'Not allowed.'}, status=403)
-        return super().partial_update(request, *args, **kwargs)
+        return super().update(request, *args, **kwargs)
 
     @action(detail=False, methods=['get'], permission_classes=[AllowAny])
     def discover(self, request):
