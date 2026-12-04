@@ -1,0 +1,9 @@
+{$CADDY_DOMAIN:api.cosonova.com} {
+	handle /static/* {
+		uri strip_prefix /static
+		root * /srv/static
+		file_server
+	}
+
+	reverse_proxy backend:8000
+}

@@ -1,18 +1,38 @@
-# Deploying Outverse to Production
+# Deploying Outverse (Cosonova) to Production
 
-This guide covers a typical VPS deployment with Docker Compose, nginx, HTTPS, Stripe, and Web Push.
+Single server (Hetzner or any VPS), Docker Compose, Caddy for automatic
+HTTPS, Cloudflare R2 for media. The dashboard is **not** deployed here — it
+lives on Vercel and talks to this server over `https://api.cosonova.com`.
 
-> Deploying to AWS with RDS Postgres + S3 media instead of a local Postgres
-> container? See [DEPLOY_AWS.md](./DEPLOY_AWS.md) — same guide, `docker-compose.aws.yml`
-> instead of `docker-compose.prod.yml`, no local `db` container.
+> Old AWS setup (RDS + S3 + host nginx) is retired — the AWS account is
+> gone. `docker-compose.aws.yml` / `docs/DEPLOY_AWS.md` are kept only as
+> historical reference; don't use them for new deploys.
 
-## Prerequisites
+## 1. Create the server
 
-- Ubuntu 22.04+ VPS (2 GB RAM minimum, 4 GB recommended)
-- Domain pointed at the server (`A` record → VPS IP)
-- Docker + Docker Compose v2 installed
+- Hetzner Cloud (or any VPS), Ubuntu 22.04+, 2 GB RAM minimum.
+- Note its public IPv4 address — you'll point DNS at it next.
 
-## 1. Clone and configure secrets
+## 2. Install Docker
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER   # log out/in after this
+```
+
+## 3. DNS on Cloudflare
+
+In the Cloudflare dashboard for `cosonova.com`, add an `A` record:
+
+| Type | Name | Value | Proxy status |
+|------|------|-------|--------------|
+| A | `api` | the server's IPv4 | **DNS only** (grey cloud) |
+
+The proxy must be **off** (grey, not orange) for Caddy's own Let's Encrypt
+HTTP-01 challenge on port 80 to reach the server directly. You can turn
+proxying back on later once the cert is issued, but grey-cloud is simplest.
+
+## 4. Clone and configure secrets
 
 ```bash
 git clone <your-repo> outverse
@@ -20,21 +40,21 @@ cd outverse
 cp .env.example .env
 ```
 
-Edit `.env`:
+Edit `.env` — see the comments in `.env.example` for each one, in particular:
 
 | Variable | Purpose |
 |----------|---------|
 | `POSTGRES_PASSWORD` | Strong DB password |
 | `DJANGO_SECRET_KEY` | `python -c "import secrets; print(secrets.token_urlsafe(50))"` |
-| `DJANGO_DEBUG=False` | Required in production |
-| `DJANGO_ALLOWED_HOSTS` | `yourdomain.com,www.yourdomain.com` |
-| `CORS_ALLOWED_ORIGINS` | `https://yourdomain.com` |
-| `DJANGO_ENABLE_HTTPS_SECURITY=True` | Secure cookies + HSTS |
+| `DJANGO_ALLOWED_HOSTS` | `api.cosonova.com` |
+| `CORS_ALLOWED_ORIGINS` | `https://cosonova.com` |
+| `CSRF_TRUSTED_ORIGINS` | `https://cosonova.com,https://api.cosonova.com` |
+| `CADDY_DOMAIN` | `api.cosonova.com` |
+| `AWS_STORAGE_BUCKET_NAME` / `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_S3_ENDPOINT_URL` | Cloudflare R2 bucket + API token (dash.cloudflare.com → R2) |
 | `STRIPE_SECRET_KEY` / `STRIPE_PUBLISHABLE_KEY` / `STRIPE_WEBHOOK_SECRET` | Premium checkout |
 | `VAPID_*` | Run `python scripts/generate_vapid_env.py` |
-| `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | AI Inspiration Engine (optional) |
 
-## 2. Production compose
+## 5. Bring up the stack
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
@@ -43,62 +63,54 @@ docker compose -f docker-compose.prod.yml exec backend python manage.py createsu
 docker compose -f docker-compose.prod.yml exec backend python manage.py seed_questions
 ```
 
-## 3. nginx + HTTPS
+Caddy (also started by the same compose file) requests its cert
+automatically on first request to `api.cosonova.com` — no certbot, no manual
+nginx config.
 
-Copy `deploy/nginx/outverse.conf` to `/etc/nginx/sites-available/outverse`, replace `YOUR_DOMAIN`, then:
+## 6. Stripe webhook
 
-```bash
-sudo ln -s /etc/nginx/sites-available/outverse /etc/nginx/sites-enabled/
-sudo certbot --nginx -d yourdomain.com -d www.yourdomain.com
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-## 4. Stripe webhook
-
-Point Stripe webhook to:
+Point Stripe's webhook to:
 
 ```
-https://yourdomain.com/api/subscriptions/webhook/
+https://api.cosonova.com/api/subscriptions/webhook/
 ```
 
 Use the signing secret in `STRIPE_WEBHOOK_SECRET`.
 
-## 5. Scheduled jobs (cron sidecar)
+## 7. Point the dashboard at the new API (Vercel)
+
+In the Vercel project for `outverse-dashboard`, update the environment
+variable and redeploy:
+
+```
+NEXT_PUBLIC_API_URL=https://api.cosonova.com
+```
+
+Vercel → Project → Settings → Environment Variables → edit
+`NEXT_PUBLIC_API_URL` → Deployments → Redeploy (latest).
+
+## 8. Scheduled jobs (cron sidecar)
 
 `docker-compose.prod.yml` starts a `cron` service that:
 
 - every minute: publishes due scheduled posts + premiere videos
 - once daily (08:00 UTC by default): email digests
-- once daily (06:00 UTC by default): generates the Lab AI daily challenge
 
 ```bash
 docker compose -f docker-compose.prod.yml logs -f cron
-# Optional: force a digest dry-run
-docker compose -f docker-compose.prod.yml exec cron python manage.py send_email_digests --dry-run
-docker compose -f docker-compose.prod.yml exec cron python manage.py generate_daily_challenge
+docker compose -f docker-compose.prod.yml ps   # cron should be Up
 ```
 
-Tune times in `.env` (UTC): `CRON_DIGEST_HOUR` / `CRON_DIGEST_MINUTE`, and
-`CRON_DAILY_CHALLENGE_HOUR` / `CRON_DAILY_CHALLENGE_MINUTE` / `CRON_DAILY_CHALLENGE_LANG`.
+Tune times in `.env` (UTC): `CRON_DIGEST_HOUR` / `CRON_DIGEST_MINUTE`.
 
-On Windows without Docker cron:
+## 9. Verify
 
-```powershell
-cd backend
-powershell -ExecutionPolicy Bypass -File .\scripts\register-daily-challenge-task.ps1 -Hour 6 -Minute 0
-```
-
-See `docs/DEPLOYMENT.md`.
-
-## 6. Verify
-
-- `https://yourdomain.com` — dashboard loads
-- `https://yourdomain.com/api/health/` — backend OK
-- Settings → Enable browser push
+- `https://api.cosonova.com/api/health/` — backend OK, valid HTTPS cert
+- `https://cosonova.com` (on Vercel) loads and can log in
+- Upload a post with an image — confirm the URL served back is the R2 endpoint/domain, not a local path
 - `/premium` — checkout redirect (test mode keys first)
-- `docker compose -f docker-compose.prod.yml ps` — `cron` is `Up`
 
-## 7. Updates
+## 10. Updates
 
 ```bash
 git pull
@@ -111,8 +123,8 @@ docker compose -f docker-compose.prod.yml exec backend python manage.py migrate
 - [ ] `DJANGO_DEBUG=False`
 - [ ] Unique `DJANGO_SECRET_KEY`
 - [ ] HTTPS only (`DJANGO_ENABLE_HTTPS_SECURITY=True`)
-- [ ] Firewall: 80, 443 open; 5432 closed externally
+- [ ] Firewall: 80, 443 open; 5432 closed externally (not published on the host at all in `docker-compose.prod.yml`)
+- [ ] R2 bucket has Block Public Access on — media is served via signed URLs
 - [ ] Rotate secrets before public launch
-- [ ] CSP headers in nginx (see `deploy/nginx/outverse.conf`)
 
 See also: `docs/security-audit.md`, `docs/TESTING.md`.

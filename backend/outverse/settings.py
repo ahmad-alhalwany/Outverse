@@ -215,6 +215,8 @@ def _database_from_url(url: str) -> dict:
     }
 
 
+_LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1', 'db')
+
 _pg_host = os.environ.get('POSTGRES_HOST', 'localhost')
 DATABASES = {
     'default': {
@@ -224,8 +226,11 @@ DATABASES = {
         'PASSWORD': os.environ.get('POSTGRES_PASSWORD', ''),
         'HOST': _pg_host,
         'PORT': os.environ.get('POSTGRES_PORT', '5432'),
-        # Managed hosts (RDS, etc.) require/expect SSL; local dev Postgres usually doesn't have it configured.
-        'OPTIONS': {'sslmode': 'require'} if _pg_host not in ('localhost', '127.0.0.1') else {},
+        # Managed hosts (RDS, etc.) require/expect SSL. 'db' is the docker-compose
+        # service name for our own containerized Postgres (docker-compose.yml,
+        # .prod.yml, .hetzner.yml) — it has no SSL configured, so forcing
+        # sslmode=require against it fails every connection outright.
+        'OPTIONS': {'sslmode': 'require'} if _pg_host not in _LOCAL_HOSTS else {},
     }
 }
 
@@ -285,6 +290,12 @@ if _cors_origins.strip():
     ]
 else:
     CORS_ALLOWED_ORIGINS = []
+
+# Trusted origins for CSRF (needed for the Django admin's session-cookie
+# login, which sits behind Caddy/nginx on a different origin than the
+# Next.js dashboard). Same comma-separated-env pattern as CORS above.
+_csrf_origins = os.environ.get('CSRF_TRUSTED_ORIGINS', '')
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_origins.split(',') if o.strip()]
 
 # Allow the dashboard (served from a "public" origin like localhost) to reach
 # this server even when the browser classifies it as a private-network target
@@ -398,7 +409,6 @@ MEDIA_ROOT = os.environ.get('DJANGO_MEDIA_ROOT', os.path.join(BASE_DIR, 'media')
 if DEBUG and os.environ.get('OUTVERSE_ALLOW_REMOTE') != '1':
     from urllib.parse import urlparse as _urlparse
 
-    _LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1', 'db')
     _remote_targets = []
     if _pg_host not in _LOCAL_HOSTS:
         _remote_targets.append(f'database host {_pg_host!r}')
