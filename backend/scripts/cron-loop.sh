@@ -3,6 +3,8 @@
 # Every minute: publish due posts + premieres.
 # Once daily at 08:00 UTC: email digests (daily + weekly-on-Monday).
 # Once daily at CRON_DAILY_CHALLENGE_HOUR:UTC: AI daily Lab challenge.
+# Once daily at CRON_SEED_BOTTLES_HOUR:UTC: refill the Emotion Vault map
+# (drifting bottles expire 24h after creation, so the map goes empty without this).
 set -eu
 
 DIGEST_HOUR="${CRON_DIGEST_HOUR:-08}"
@@ -10,12 +12,16 @@ DIGEST_MINUTE="${CRON_DIGEST_MINUTE:-00}"
 CHALLENGE_HOUR="${CRON_DAILY_CHALLENGE_HOUR:-06}"
 CHALLENGE_MINUTE="${CRON_DAILY_CHALLENGE_MINUTE:-00}"
 CHALLENGE_LANG="${CRON_DAILY_CHALLENGE_LANG:-en}"
+SEED_BOTTLES_HOUR="${CRON_SEED_BOTTLES_HOUR:-05}"
+SEED_BOTTLES_MINUTE="${CRON_SEED_BOTTLES_MINUTE:-00}"
 LAST_DIGEST_DAY=""
 LAST_CHALLENGE_DAY=""
+LAST_SEED_BOTTLES_DAY=""
 
 echo "[cron] Cosonova job loop started"
 echo "[cron] digest at ${DIGEST_HOUR}:${DIGEST_MINUTE} UTC"
 echo "[cron] daily challenge at ${CHALLENGE_HOUR}:${CHALLENGE_MINUTE} UTC (lang=${CHALLENGE_LANG})"
+echo "[cron] seed_bottles at ${SEED_BOTTLES_HOUR}:${SEED_BOTTLES_MINUTE} UTC"
 
 while true; do
   NOW_UTC="$(date -u +%Y-%m-%dT%H:%M:%S)"
@@ -44,6 +50,15 @@ while true; do
       LAST_CHALLENGE_DAY="$DAY"
     else
       echo "[cron] generate_daily_challenge failed"
+    fi
+  fi
+
+  if [ "$HOUR" = "$SEED_BOTTLES_HOUR" ] && [ "$MINUTE" = "$SEED_BOTTLES_MINUTE" ] && [ "$DAY" != "$LAST_SEED_BOTTLES_DAY" ]; then
+    echo "[cron] ${NOW_UTC} seed_bottles"
+    if python manage.py seed_bottles; then
+      LAST_SEED_BOTTLES_DAY="$DAY"
+    else
+      echo "[cron] seed_bottles failed"
     fi
   fi
 

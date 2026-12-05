@@ -96,6 +96,7 @@ Vercel → Project → Settings → Environment Variables → edit
 
 - every minute: publishes due scheduled posts + premiere videos
 - once daily (08:00 UTC by default): email digests
+- once daily (05:00 UTC by default): refills the Emotion Vault map with worldwide drifting bottles (they expire 24h after creation)
 
 ```bash
 docker compose -f docker-compose.prod.yml logs -f cron
