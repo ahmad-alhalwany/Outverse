@@ -52,6 +52,7 @@ Edit `.env` — see the comments in `.env.example` for each one, in particular:
 | `CADDY_DOMAIN` | `api.cosonova.com` |
 | `AWS_STORAGE_BUCKET_NAME` / `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_S3_ENDPOINT_URL` | Cloudflare R2 bucket + API token (dash.cloudflare.com → R2) |
 | `STRIPE_SECRET_KEY` / `STRIPE_PUBLISHABLE_KEY` / `STRIPE_WEBHOOK_SECRET` | Premium checkout |
+| `FRONTEND_URL` | `https://cosonova.com` — Stripe checkout success/cancel redirects |
 | `VAPID_*` | Run `python scripts/generate_vapid_env.py` |
 
 ## 5. Bring up the stack
