@@ -46,7 +46,7 @@ Edit `.env` — see the comments in `.env.example` for each one, in particular:
 |----------|---------|
 | `POSTGRES_PASSWORD` | Strong DB password |
 | `DJANGO_SECRET_KEY` | `python -c "import secrets; print(secrets.token_urlsafe(50))"` |
-| `DJANGO_ALLOWED_HOSTS` | `api.cosonova.com` |
+| `DJANGO_ALLOWED_HOSTS` | `api.cosonova.com,cosonova.com` — both are required, the second is for WebSocket Origin checks (chat/Forge/studio), not just HTTP |
 | `CORS_ALLOWED_ORIGINS` | `https://cosonova.com` |
 | `CSRF_TRUSTED_ORIGINS` | `https://cosonova.com,https://api.cosonova.com` |
 | `CADDY_DOMAIN` | `api.cosonova.com` |
