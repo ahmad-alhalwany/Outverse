@@ -144,6 +144,11 @@ const nextConfig = {
       { protocol: 'http', hostname: '127.0.0.1', port: '8000', pathname: '/media/**' },
       { protocol: 'http', hostname: 'localhost', port: '8000', pathname: '/media/**' },
       { protocol: 'https', hostname: 'randomuser.me', pathname: '/api/portraits/**' },
+      // Cloudflare R2 (production media storage) — signed URLs look like
+      // https://<account_id>.r2.cloudflarestorage.com/<bucket>/<key>?X-Amz-...,
+      // a different host+path shape than Django's own /media/**, so the
+      // apiMediaRemotePattern() below doesn't cover it.
+      { protocol: 'https', hostname: '3cc06d9093c957817bc5551055c28286.r2.cloudflarestorage.com', pathname: '/**' },
       ...(apiMediaRemotePattern() ? [apiMediaRemotePattern()] : []),
     ],
   },
