@@ -114,7 +114,12 @@ def _call_nvidia(system: str, user_prompt: str, *, max_tokens: int = 80, tempera
     key = os.environ.get('NVIDIA_API_KEY')
     if not key:
         return None
-    model = os.environ.get('NVIDIA_MODEL', 'meta/llama-3.1-8b-instruct')
+    # meta/llama-3.1-8b-instruct reached end-of-life on NVIDIA NIM
+    # (2026-08-26); nemotron-3.5-bolt is a current, non-reasoning model —
+    # reasoning-style models (lightning, kimi, mistral-large) burn the whole
+    # token budget on hidden chain-of-thought and return empty content for
+    # short prompts like these.
+    model = os.environ.get('NVIDIA_MODEL', 'nvidia/nemotron-3.5-bolt-e4b')
     return _openai_compatible_chat(
         url=NVIDIA_CHAT_URL,
         api_key=key,
