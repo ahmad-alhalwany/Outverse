@@ -76,10 +76,10 @@ export default function StoryMapInner({ pins }: { pins: StoryMapPin[] }) {
         scrollWheelZoom
         zoomControl={false}
       >
-        {/* Colorful readable basemap — land/ocean clearly visible */}
+        {/* CARTO retired anonymous (key-free) tile access, so this uses the standard OSM tile server instead. */}
         <TileLayer
-          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; CARTO'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         />
         <FitBounds pins={pins} />
         {pins.map((pin) => (

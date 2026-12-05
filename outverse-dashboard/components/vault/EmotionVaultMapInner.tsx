@@ -177,17 +177,14 @@ type Props = {
 };
 
 function tileFor(mapStyle: VaultMapStyle) {
-  if (mapStyle === 'cosmic') {
-    return {
-      url: 'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png',
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; CARTO',
-    };
-  }
+  void mapStyle;
+  // CARTO retired anonymous (key-free) access to basemaps.cartocdn.com, so
+  // both styles use the standard OSM tile server now — the cosmic look is
+  // already produced by the CSS filter on .leaflet-tile-pane (globals.css),
+  // not by a separate dark tile source.
   return {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; CARTO',
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   };
 }
 
